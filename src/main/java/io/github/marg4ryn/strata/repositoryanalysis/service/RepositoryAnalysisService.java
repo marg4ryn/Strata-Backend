@@ -1,5 +1,6 @@
 package io.github.marg4ryn.strata.repositoryanalysis.service;
 
+import io.github.marg4ryn.strata.repositoryanalysis.websocket.AnalysisWebSocketPublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -33,7 +34,9 @@ import io.github.marg4ryn.strata.repositorymanagement.model.RepositoryInfo;
 import io.github.marg4ryn.strata.sonar.service.SonarResultDownloader;
 import io.github.marg4ryn.strata.sonar.service.SonarService;
 import io.github.marg4ryn.strata.user.model.User;
+import org.springframework.web.socket.WebSocketSession;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -48,7 +51,7 @@ public class RepositoryAnalysisService {
 
     private final AnalysisInfoRepository analysisInfoRepository;
     private final LogExtractor logExtractor;
-    private final AnalysisSsePublisher ssePublisher;
+    private final AnalysisWebSocketPublisher wsPublisher;
     private final SonarService sonarService;
     private final AnalysisFileFilter analysisFileFilter;
 
@@ -63,34 +66,38 @@ public class RepositoryAnalysisService {
             RepositoryInfo repositoryInfo,
             LocalDate startDate,
             LocalDate endDate,
-            SseEmitter emitter,
+            WebSocketSession session,
             User user
     ) {
         try {
-            executeRepositoryAnalysis(repositoryInfo, startDate, endDate, emitter, user);
+            executeRepositoryAnalysis(repositoryInfo, startDate, endDate, session, user);
 
         } catch (InvalidRepositoryUrlException e) {
             log.warn("Invalid repository URL {}: {}", repositoryInfo.getRemoteUrl(), e.getMessage());
-            ssePublisher.sendError(emitter, e.getMessage());
+            wsPublisher.sendError(session, e.getMessage());
 
         } catch (RepositoryCloneException | RepositoryUpdateException e) {
             log.error("Repository operation failed for {}: {}", repositoryInfo.getRemoteUrl(), e.getMessage());
-            ssePublisher.sendError(emitter, e.getMessage());
+            wsPublisher.sendError(session, e.getMessage());
 
         } catch (LogProcessingException e) {
             log.error("Log processing failed for repository {}: {}", repositoryInfo.getRemoteUrl(), e.getMessage());
-            ssePublisher.sendError(emitter, e.getMessage());
+            wsPublisher.sendError(session, e.getMessage());
 
         } catch (AnalysisException e) {
             log.error("Analysis failed for repository {}: {}", repositoryInfo.getRemoteUrl(), e.getMessage());
-            ssePublisher.sendError(emitter, e.getMessage());
+            wsPublisher.sendError(session, e.getMessage());
 
         } catch (Exception e) {
             log.error("Unexpected error during analysis of repository {}: {}", repositoryInfo.getRemoteUrl(), e.getMessage());
-            ssePublisher.sendError(emitter, e.getMessage());
+            wsPublisher.sendError(session, e.getMessage());
 
         } finally {
-            emitter.complete();
+            try {
+                if (session.isOpen()) session.close();
+            } catch (IOException e) {
+                log.warn("Failed to close WS session: {}", e.getMessage());
+            }
         }
     }
 
@@ -98,12 +105,12 @@ public class RepositoryAnalysisService {
             RepositoryInfo repositoryInfo,
             LocalDate startDate,
             LocalDate endDate,
-            SseEmitter emitter,
+            WebSocketSession session,
             User user
     ) {
         log.info("Starting analysis for repository: {}, time range: ({} - {})", repositoryInfo.getRemoteUrl(), startDate, endDate);
 
-        ssePublisher.sendProgress(emitter, AnalysisSseStatus.PROCESSING_DATA);
+        wsPublisher.sendProgress(session, AnalysisSseStatus.PROCESSING_DATA);
 
         LocalDateTime analysisStartedAt = LocalDateTime.now();
         Path repositoryPath = Path.of(repositoryInfo.getLocalPath());
@@ -112,7 +119,7 @@ public class RepositoryAnalysisService {
         String analysisId = analysisInfo.getId();
         analysisInfoRepository.save(analysisInfo);
 
-        ssePublisher.sendProgress(emitter, AnalysisSseStatus.ANALYZING);
+        wsPublisher.sendProgress(session, AnalysisSseStatus.ANALYZING);
 
         try {
             CompletableFuture<SonarResultDownloader.SonarAnalysisResults> sonarAnalysisFuture =
@@ -143,7 +150,7 @@ public class RepositoryAnalysisService {
                 log.warn("Failed to retrieve SonarQube analysis results for analysis ID {}: {}", analysisId, e.getMessage());
             }
 
-            ssePublisher.sendProgress(emitter, AnalysisSseStatus.FINALIZING);
+            wsPublisher.sendProgress(session, AnalysisSseStatus.FINALIZING);
 
             knowledgeAnalyzer.finishAnalysis(knowledgeContext);
             authorsAnalyzer.finishAnalysis(authorsContext);
@@ -162,7 +169,7 @@ public class RepositoryAnalysisService {
             analysisInfoRepository.save(analysisInfo);
 
             log.info("Analysis completed for repository {}, ID: {}", repositoryInfo.getRemoteUrl(), analysisId);
-            ssePublisher.sendSuccess(emitter, analysisId);
+            wsPublisher.sendSuccess(session, analysisId);
 
         } catch (Exception e) {
             analysisInfo.markAsFailed();

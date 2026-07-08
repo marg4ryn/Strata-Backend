@@ -1,5 +1,6 @@
 package io.github.marg4ryn.strata.analysisqueue;
 
+import io.github.marg4ryn.strata.repositoryanalysis.websocket.AnalysisWebSocketPublisher;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -20,13 +21,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import io.github.marg4ryn.strata.user.model.User;
+import org.springframework.web.socket.WebSocketSession;
 
 @Slf4j
 @Component
 public class AnalysisQueue {
 
     private final ExecutorService executorService;
-    private final AnalysisSsePublisher ssePublisher;
+    private final AnalysisWebSocketPublisher wsPublisher;
     private final RepositoryManagementService repositoryManagementService;
     private final RepositoryStateManager repositoryStateManager;
     private final AnalysisQueueTaskFactory analysisQueueTaskFactory;
@@ -40,13 +42,13 @@ public class AnalysisQueue {
 
     public AnalysisQueue(
             @Qualifier("analysisQueueExecutor") Executor analysisQueueExecutor,
-            AnalysisSsePublisher ssePublisher,
+            AnalysisWebSocketPublisher wsPublisher,
             RepositoryManagementService repositoryManagementService,
             RepositoryStateManager repositoryStateManager,
             AnalysisQueueTaskFactory analysisQueueTaskFactory
     ) {
         this.executorService = ((ThreadPoolTaskExecutor) analysisQueueExecutor).getThreadPoolExecutor();
-        this.ssePublisher = ssePublisher;
+        this.wsPublisher = wsPublisher;
         this.repositoryManagementService = repositoryManagementService;
         this.repositoryStateManager = repositoryStateManager;
         this.analysisQueueTaskFactory = analysisQueueTaskFactory;
@@ -61,8 +63,8 @@ public class AnalysisQueue {
         this.analysisQueueTaskFactory.setRepositoryInfoCache(this.repositoryInfoCache);
     }
 
-    public void submitRepositoryAnalysis(String repositoryUrl, LocalDate startDate, LocalDate endDate, SseEmitter emitter, User user) {
-        AnalysisQueueTask task = analysisQueueTaskFactory.createRepositoryAnalysisTask(repositoryUrl, startDate, endDate, emitter, user);
+    public void submitRepositoryAnalysis(String repositoryUrl, LocalDate startDate, LocalDate endDate, WebSocketSession session, User user) {
+        AnalysisQueueTask task = analysisQueueTaskFactory.createRepositoryAnalysisTask(repositoryUrl, startDate, endDate, session, user);
         submitAnalysis(task);
     }
 
@@ -89,8 +91,8 @@ public class AnalysisQueue {
             Phaser phaser = dateCompletionPhasers.get(repositoryUrl);
 
             if (processingDate != null && processingDate.equals(task.getEndDate()) &&
-                queue.isEmpty() &&
-                phaser != null && !phaser.isTerminated()
+                    queue.isEmpty() &&
+                    phaser != null && !phaser.isTerminated()
             ) {
                 phaser.register();
                 shouldRunImmediately = true;
@@ -105,13 +107,13 @@ public class AnalysisQueue {
         if (shouldRunImmediately) {
             log.info("Processing task {} immediately with current batch for repository: {} with endDate: {}",
                     task.getTaskId(), repositoryUrl, task.getEndDate());
-            ssePublisher.sendProgress(task.getEmitter(), AnalysisSseStatus.QUEUED);
+            wsPublisher.sendProgress(task.getSession(), AnalysisSseStatus.QUEUED);
             executeTask(repositoryUrl, task);
 
         } else {
             boolean _ = queue.offer(task);
             log.debug("Task {} queued for repository: {}", task.getTaskId(), repositoryUrl);
-            ssePublisher.sendProgress(task.getEmitter(), AnalysisSseStatus.QUEUED);
+            wsPublisher.sendProgress(task.getSession(), AnalysisSseStatus.QUEUED);
 
             AtomicBoolean isProcessing = repositoryProcessingFlags.computeIfAbsent(
                     repositoryUrl, _ -> new AtomicBoolean(false)
@@ -168,8 +170,8 @@ public class AnalysisQueue {
 
                     RepositoryInfo repositoryInfo;
                     try {
-                        SseEmitter firstEmitter = batch.getFirst().getEmitter();
-                        repositoryInfo = repositoryManagementService.cloneOrUpdateRepository(repositoryUrl, firstEmitter);
+                        WebSocketSession firstSession = batch.getFirst().getSession();
+                        repositoryInfo = repositoryManagementService.cloneOrUpdateRepository(repositoryUrl, firstSession);
                         repositoryInfoCache.put(repositoryUrl, repositoryInfo);
 
                     } catch (Exception e) {
@@ -287,10 +289,10 @@ public class AnalysisQueue {
         log.error("Failing entire batch of {} tasks: {}", batch.size(), errorMessage);
         for (AnalysisQueueTask task : batch) {
             try {
-                ssePublisher.sendError(task.getEmitter(), errorMessage);
-                task.getEmitter().complete();
+                wsPublisher.sendError(task.getSession(), errorMessage);
+                task.getSession().close();
             } catch (Exception e) {
-                log.warn("Failed to send error to emitter for task {}: {}", task.getTaskId(), e.getMessage());
+                log.warn("Failed to send error to session for task {}: {}", task.getTaskId(), e.getMessage());
             }
         }
     }

@@ -6,7 +6,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import org.springframework.web.socket.WebSocketSession;
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.activitytrends.ActivityTrendsAnalyzer;
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.activitytrends.ActivityTrendsContext;
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.authors.AuthorsAnalyzer;
@@ -27,7 +27,7 @@ import io.github.marg4ryn.strata.repositoryanalysis.model.AnalysisInfo;
 import io.github.marg4ryn.strata.repositoryanalysis.repository.AnalysisInfoRepository;
 import io.github.marg4ryn.strata.repositoryanalysis.service.RepositoryAnalysisService;
 import io.github.marg4ryn.strata.common.sse.AnalysisSseStatus;
-import io.github.marg4ryn.strata.common.sse.AnalysisSsePublisher;
+import io.github.marg4ryn.strata.repositoryanalysis.websocket.AnalysisWebSocketPublisher;
 import io.github.marg4ryn.strata.common.exception.InvalidRepositoryUrlException;
 import io.github.marg4ryn.strata.common.exception.RepositoryCloneException;
 import io.github.marg4ryn.strata.common.exception.RepositoryUpdateException;
@@ -39,6 +39,7 @@ import io.github.marg4ryn.strata.sonar.service.SonarResultDownloader;
 import io.github.marg4ryn.strata.sonar.service.SonarService;
 import io.github.marg4ryn.strata.user.model.User;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
@@ -53,7 +54,7 @@ public class RepositoryAnalysisServiceTest {
 
     @Mock private AnalysisInfoRepository analysisInfoRepository;
     @Mock private LogExtractor logExtractor;
-    @Mock private AnalysisSsePublisher ssePublisher;
+    @Mock private AnalysisWebSocketPublisher wsPublisher;
     @Mock private SonarService sonarService;
     @Mock private KnowledgeAnalyzer knowledgeAnalyzer;
     @Mock private AuthorsAnalyzer authorsAnalyzer;
@@ -83,7 +84,7 @@ public class RepositoryAnalysisServiceTest {
 
         User user = mock(User.class);
         LocalDate startDate = LocalDate.of(2023, 1, 1);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
 
         Path repositoryPath = Path.of("/local/repo");
         AnalysisInfo analysisInfo = mock(AnalysisInfo.class);
@@ -117,12 +118,12 @@ public class RepositoryAnalysisServiceTest {
         when(couplingAnalyzer.startAnalysis(anyString(), eq(repositoryPath), eq(null)))
                 .thenReturn(mock(CouplingAnalyzerContext.class));
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, emitter, user);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, session, user);
 
-        verify(ssePublisher).sendProgress(emitter, AnalysisSseStatus.PROCESSING_DATA);
-        verify(ssePublisher).sendProgress(emitter, AnalysisSseStatus.ANALYZING);
-        verify(ssePublisher).sendProgress(emitter, AnalysisSseStatus.FINALIZING);
-        verify(ssePublisher).sendSuccess(eq(emitter), anyString());
+        verify(wsPublisher).sendProgress(session, AnalysisSseStatus.PROCESSING_DATA);
+        verify(wsPublisher).sendProgress(session, AnalysisSseStatus.ANALYZING);
+        verify(wsPublisher).sendProgress(session, AnalysisSseStatus.FINALIZING);
+        verify(wsPublisher).sendSuccess(eq(session), anyString());
         verify(commitStream).close();
     }
 
@@ -136,7 +137,7 @@ public class RepositoryAnalysisServiceTest {
         when(repositoryInfo.getPlatform()).thenReturn("GitHub");
 
         LocalDate startDate = LocalDate.of(2023, 1, 1);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
 
         Path repositoryPath = Path.of("/local/repo");
         Stream<Commit> commits = Stream.empty();
@@ -166,7 +167,7 @@ public class RepositoryAnalysisServiceTest {
         when(couplingAnalyzer.startAnalysis(anyString(), eq(repositoryPath), eq(null)))
                 .thenReturn(mock(CouplingAnalyzerContext.class));
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, emitter, null);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, session, null);
 
         ArgumentCaptor<AnalysisInfo> captor = ArgumentCaptor.forClass(AnalysisInfo.class);
         verify(analysisInfoRepository, atLeastOnce()).save(captor.capture());
@@ -188,7 +189,7 @@ public class RepositoryAnalysisServiceTest {
         when(repositoryInfo.getPlatform()).thenReturn("GitHub");
 
         LocalDate startDate = LocalDate.of(2023, 1, 1);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
 
         Path customPath = Path.of("/custom/path/to/repo");
         Stream<Commit> commits = Stream.empty();
@@ -218,7 +219,7 @@ public class RepositoryAnalysisServiceTest {
         when(couplingAnalyzer.startAnalysis(anyString(), eq(customPath), eq(null)))
                 .thenReturn(mock(CouplingAnalyzerContext.class));
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, emitter, null);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, session, null);
 
         verify(logExtractor).extractAndParseCommits(eq(customPath), eq(startDate), eq(null));
         verify(knowledgeAnalyzer).startAnalysis(anyString(), eq(customPath));
@@ -238,7 +239,7 @@ public class RepositoryAnalysisServiceTest {
 
         LocalDate startDate = LocalDate.of(2023, 1, 1);
         LocalDate endDate = LocalDate.of(2023, 12, 31);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
 
         Path repositoryPath = Path.of("/local/repo");
         Stream<Commit> commits = Stream.empty();
@@ -268,7 +269,7 @@ public class RepositoryAnalysisServiceTest {
         when(couplingAnalyzer.startAnalysis(anyString(), eq(repositoryPath), eq(endDate)))
                 .thenReturn(mock(CouplingAnalyzerContext.class));
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, endDate, emitter, null);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, endDate, session, null);
 
         verify(knowledgeAnalyzer).startAnalysis(anyString(), eq(repositoryPath));
         verify(authorsAnalyzer).startAnalysis(anyString(), eq(endDate));
@@ -287,7 +288,7 @@ public class RepositoryAnalysisServiceTest {
         when(repositoryInfo.getPlatform()).thenReturn("GitHub");
 
         LocalDate startDate = LocalDate.of(2023, 1, 1);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
 
         Path repositoryPath = Path.of("/local/repo");
 
@@ -327,7 +328,7 @@ public class RepositoryAnalysisServiceTest {
         when(analysisFileFilter.filterCommit(commit2)).thenReturn(commit2);
         when(analysisFileFilter.filterCommit(commit3)).thenReturn(commit3);
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, emitter, null);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, session, null);
 
         verify(knowledgeAnalyzer, times(3)).processCommit(any(Commit.class), eq(knowledgeContext));
         verify(authorsAnalyzer, times(3)).processCommit(any(Commit.class), eq(authorsContext));
@@ -346,7 +347,7 @@ public class RepositoryAnalysisServiceTest {
         when(repositoryInfo.getPlatform()).thenReturn("GitHub");
 
         LocalDate startDate = LocalDate.of(2023, 1, 1);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
 
         Path repositoryPath = Path.of("/local/repo");
         Stream<Commit> commits = Stream.empty();
@@ -377,7 +378,7 @@ public class RepositoryAnalysisServiceTest {
         when(couplingAnalyzer.startAnalysis(anyString(), eq(repositoryPath), eq(null)))
                 .thenReturn(mock(CouplingAnalyzerContext.class));
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, emitter, null);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, session, null);
 
         verify(knowledgeAnalyzer).enrichAnalysisData(eq(knowledgeContext));
         verify(authorsAnalyzer).enrichAnalysisData(eq(authorsContext));
@@ -393,7 +394,7 @@ public class RepositoryAnalysisServiceTest {
         when(repositoryInfo.getPlatform()).thenReturn("GitHub");
 
         LocalDate startDate = LocalDate.of(2023, 1, 1);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
 
         Path repositoryPath = Path.of("/local/repo");
         Stream<Commit> commits = Stream.empty();
@@ -417,9 +418,9 @@ public class RepositoryAnalysisServiceTest {
         when(couplingAnalyzer.startAnalysis(anyString(), eq(repositoryPath), eq(null)))
                 .thenReturn(mock(CouplingAnalyzerContext.class));
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, emitter, null);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, session, null);
 
-        verify(ssePublisher).sendSuccess(eq(emitter), anyString());
+        verify(wsPublisher).sendSuccess(eq(session), anyString());
         ArgumentCaptor<AnalysisInfo> captor = ArgumentCaptor.forClass(AnalysisInfo.class);
         verify(analysisInfoRepository, atLeastOnce()).save(captor.capture());
         AnalysisInfo finalInfo = captor.getValue();
@@ -436,7 +437,7 @@ public class RepositoryAnalysisServiceTest {
         when(repositoryInfo.getPlatform()).thenReturn("GitHub");
 
         LocalDate startDate = LocalDate.of(2023, 1, 1);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
 
         Path repositoryPath = Path.of("/local/repo");
         Stream<Commit> commits = Stream.empty();
@@ -460,9 +461,9 @@ public class RepositoryAnalysisServiceTest {
         when(couplingAnalyzer.startAnalysis(anyString(), eq(repositoryPath), eq(null)))
                 .thenReturn(mock(CouplingAnalyzerContext.class));
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, emitter, null);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, session, null);
 
-        verify(ssePublisher).sendSuccess(eq(emitter), anyString());
+        verify(wsPublisher).sendSuccess(eq(session), anyString());
         ArgumentCaptor<AnalysisInfo> captor = ArgumentCaptor.forClass(AnalysisInfo.class);
         verify(analysisInfoRepository, atLeastOnce()).save(captor.capture());
         AnalysisInfo finalInfo = captor.getValue();
@@ -470,7 +471,7 @@ public class RepositoryAnalysisServiceTest {
     }
 
     @Test
-    void handlesInvalidRepositoryUrlExceptionWithSseError() {
+    void handlesInvalidRepositoryUrlExceptionWithSseError() throws IOException {
         RepositoryInfo repositoryInfo = mock(RepositoryInfo.class);
         when(repositoryInfo.getRemoteUrl()).thenReturn("invalid-url");
         when(repositoryInfo.getLocalPath()).thenReturn("/local/repo");
@@ -479,21 +480,22 @@ public class RepositoryAnalysisServiceTest {
         when(repositoryInfo.getPlatform()).thenReturn("GitHub");
 
         LocalDate startDate = LocalDate.of(2023, 1, 1);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.isOpen()).thenReturn(true);
 
         Path repositoryPath = Path.of("/local/repo");
 
         when(logExtractor.extractAndParseCommits(eq(repositoryPath), eq(startDate), eq(null)))
                 .thenThrow(new InvalidRepositoryUrlException("Invalid URL"));
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, emitter, null);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, session, null);
 
-        verify(ssePublisher).sendError(emitter, "Invalid URL");
-        verify(emitter).complete();
+        verify(wsPublisher).sendError(session, "Invalid URL");
+        verify(session).close();
     }
 
     @Test
-    void handlesRepositoryCloneExceptionWithSseError() {
+    void handlesRepositoryCloneExceptionWithSseError() throws IOException {
         RepositoryInfo repositoryInfo = mock(RepositoryInfo.class);
         when(repositoryInfo.getRemoteUrl()).thenReturn("https://example.com/repo.git");
         when(repositoryInfo.getLocalPath()).thenReturn("/local/repo");
@@ -502,21 +504,22 @@ public class RepositoryAnalysisServiceTest {
         when(repositoryInfo.getPlatform()).thenReturn("GitHub");
 
         LocalDate startDate = LocalDate.of(2023, 1, 1);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.isOpen()).thenReturn(true);
 
         Path repositoryPath = Path.of("/local/repo");
 
         when(logExtractor.extractAndParseCommits(eq(repositoryPath), eq(startDate), eq(null)))
                 .thenThrow(new RepositoryCloneException("Clone failed"));
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, emitter, null);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, session, null);
 
-        verify(ssePublisher).sendError(emitter, "Clone failed");
-        verify(emitter).complete();
+        verify(wsPublisher).sendError(session, "Clone failed");
+        verify(session).close();
     }
 
     @Test
-    void handlesRepositoryUpdateExceptionWithSseError() {
+    void handlesRepositoryUpdateExceptionWithSseError() throws IOException {
         RepositoryInfo repositoryInfo = mock(RepositoryInfo.class);
         when(repositoryInfo.getRemoteUrl()).thenReturn("https://example.com/repo.git");
         when(repositoryInfo.getLocalPath()).thenReturn("/local/repo");
@@ -525,21 +528,22 @@ public class RepositoryAnalysisServiceTest {
         when(repositoryInfo.getPlatform()).thenReturn("GitHub");
 
         LocalDate startDate = LocalDate.of(2023, 1, 1);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.isOpen()).thenReturn(true);
 
         Path repositoryPath = Path.of("/local/repo");
 
         when(logExtractor.extractAndParseCommits(eq(repositoryPath), eq(startDate), eq(null)))
                 .thenThrow(new RepositoryUpdateException("Update failed"));
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, emitter, null);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, session, null);
 
-        verify(ssePublisher).sendError(emitter, "Update failed");
-        verify(emitter).complete();
+        verify(wsPublisher).sendError(session, "Update failed");
+        verify(session).close();
     }
 
     @Test
-    void handlesLogProcessingExceptionWithSseError() {
+    void handlesLogProcessingExceptionWithSseError() throws IOException {
         RepositoryInfo repositoryInfo = mock(RepositoryInfo.class);
         when(repositoryInfo.getRemoteUrl()).thenReturn("https://example.com/repo.git");
         when(repositoryInfo.getLocalPath()).thenReturn("/local/repo");
@@ -548,7 +552,8 @@ public class RepositoryAnalysisServiceTest {
         when(repositoryInfo.getPlatform()).thenReturn("GitHub");
 
         LocalDate startDate = LocalDate.of(2023, 1, 1);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.isOpen()).thenReturn(true);
 
         Path repositoryPath = Path.of("/local/repo");
 
@@ -556,14 +561,14 @@ public class RepositoryAnalysisServiceTest {
         when(logExtractor.extractAndParseCommits(eq(repositoryPath), eq(startDate), eq(null)))
                 .thenThrow(new LogProcessingException("Log processing failed"));
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, emitter, null);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, session, null);
 
-        verify(ssePublisher).sendError(emitter, "Log processing failed");
-        verify(emitter).complete();
+        verify(wsPublisher).sendError(session, "Log processing failed");
+        verify(session).close();
     }
 
     @Test
-    void handlesAnalysisExceptionWithSseError() {
+    void handlesAnalysisExceptionWithSseError() throws IOException {
         RepositoryInfo repositoryInfo = mock(RepositoryInfo.class);
         when(repositoryInfo.getRemoteUrl()).thenReturn("https://example.com/repo.git");
         when(repositoryInfo.getLocalPath()).thenReturn("/local/repo");
@@ -572,7 +577,8 @@ public class RepositoryAnalysisServiceTest {
         when(repositoryInfo.getPlatform()).thenReturn("GitHub");
 
         LocalDate startDate = LocalDate.of(2023, 1, 1);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.isOpen()).thenReturn(true);
 
         Path repositoryPath = Path.of("/local/repo");
 
@@ -580,14 +586,14 @@ public class RepositoryAnalysisServiceTest {
         when(logExtractor.extractAndParseCommits(eq(repositoryPath), eq(startDate), eq(null)))
                 .thenThrow(new RuntimeException("Parsing failed"));
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, emitter, null);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, session, null);
 
-        verify(ssePublisher).sendError(emitter, "Parsing failed");
-        verify(emitter).complete();
+        verify(wsPublisher).sendError(session, "Parsing failed");
+        verify(session).close();
     }
 
     @Test
-    void handlesUnexpectedExceptionWithSseErrorMessage() {
+    void handlesUnexpectedExceptionWithSseErrorMessage() throws IOException {
         RepositoryInfo repositoryInfo = mock(RepositoryInfo.class);
         when(repositoryInfo.getRemoteUrl()).thenReturn("https://example.com/repo.git");
         when(repositoryInfo.getLocalPath()).thenReturn("/local/repo");
@@ -596,21 +602,22 @@ public class RepositoryAnalysisServiceTest {
         when(repositoryInfo.getPlatform()).thenReturn("GitHub");
 
         LocalDate startDate = LocalDate.of(2023, 1, 1);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.isOpen()).thenReturn(true);
 
         Path repositoryPath = Path.of("/local/repo");
 
         when(logExtractor.extractAndParseCommits(eq(repositoryPath), eq(startDate), eq(null)))
                 .thenThrow(new RuntimeException("Unexpected error"));
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, emitter, null);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, session, null);
 
-        verify(ssePublisher).sendError(emitter, "Unexpected error");
-        verify(emitter).complete();
+        verify(wsPublisher).sendError(session, "Unexpected error");
+        verify(session).close();
     }
 
     @Test
-    void marksAnalysisAsFailedWhenLogProcessingFails() {
+    void marksAnalysisAsFailedWhenLogProcessingFails() throws IOException {
         RepositoryInfo repositoryInfo = mock(RepositoryInfo.class);
         when(repositoryInfo.getRemoteUrl()).thenReturn("https://example.com/repo.git");
         when(repositoryInfo.getLocalPath()).thenReturn("/local/repo");
@@ -619,7 +626,8 @@ public class RepositoryAnalysisServiceTest {
         when(repositoryInfo.getPlatform()).thenReturn("GitHub");
 
         LocalDate startDate = LocalDate.of(2023, 1, 1);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.isOpen()).thenReturn(true);
 
         Path repositoryPath = Path.of("/local/repo");
         AnalysisInfo analysisInfo = new AnalysisInfo();
@@ -629,7 +637,7 @@ public class RepositoryAnalysisServiceTest {
         when(logExtractor.extractAndParseCommits(eq(repositoryPath), eq(startDate), eq(null)))
                 .thenThrow(new LogProcessingException("Log extraction failed"));
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, emitter, null);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, session, null);
 
         ArgumentCaptor<AnalysisInfo> captor = ArgumentCaptor.forClass(AnalysisInfo.class);
         verify(analysisInfoRepository, atLeastOnce()).save(captor.capture());
@@ -638,12 +646,12 @@ public class RepositoryAnalysisServiceTest {
                 .anyMatch(info -> info.getStatus() == AnalysisInfo.AnalysisStatus.FAILED);
         assertTrue(hasFailedStatus, "Analysis should be marked as FAILED");
 
-        verify(ssePublisher).sendError(emitter, "Log extraction failed");
-        verify(emitter).complete();
+        verify(wsPublisher).sendError(session, "Log extraction failed");
+        verify(session).close();
     }
 
     @Test
-    void marksAnalysisAsFailedWhenUnexpectedErrorOccurs() {
+    void marksAnalysisAsFailedWhenUnexpectedErrorOccurs() throws IOException {
         RepositoryInfo repositoryInfo = mock(RepositoryInfo.class);
         when(repositoryInfo.getRemoteUrl()).thenReturn("https://example.com/repo.git");
         when(repositoryInfo.getLocalPath()).thenReturn("/local/repo");
@@ -652,7 +660,8 @@ public class RepositoryAnalysisServiceTest {
         when(repositoryInfo.getPlatform()).thenReturn("GitHub");
 
         LocalDate startDate = LocalDate.of(2023, 1, 1);
-        SseEmitter emitter = mock(SseEmitter.class);
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.isOpen()).thenReturn(true);
 
         Path repositoryPath = Path.of("/local/repo");
         AnalysisInfo analysisInfo = new AnalysisInfo();
@@ -662,7 +671,7 @@ public class RepositoryAnalysisServiceTest {
         when(logExtractor.extractAndParseCommits(eq(repositoryPath), eq(startDate), eq(null)))
                 .thenThrow(new RuntimeException("Unexpected error"));
 
-        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, emitter, null);
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, session, null);
 
         ArgumentCaptor<AnalysisInfo> captor = ArgumentCaptor.forClass(AnalysisInfo.class);
         verify(analysisInfoRepository, atLeastOnce()).save(captor.capture());
@@ -671,8 +680,8 @@ public class RepositoryAnalysisServiceTest {
                 .anyMatch(info -> info.getStatus() == AnalysisInfo.AnalysisStatus.FAILED);
         assertTrue(hasFailedStatus, "Analysis should be marked as FAILED");
 
-        verify(ssePublisher).sendError(emitter, "Unexpected error");
-        verify(emitter).complete();
+        verify(wsPublisher).sendError(session, "Unexpected error");
+        verify(session).close();
     }
 
 }

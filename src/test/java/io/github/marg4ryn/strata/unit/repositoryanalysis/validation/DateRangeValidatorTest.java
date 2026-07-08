@@ -6,8 +6,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import io.github.marg4ryn.strata.repositoryanalysis.controller.RepositoryAnalysisController;
 import io.github.marg4ryn.strata.repositoryanalysis.validation.DateRangeValidator;
+import io.github.marg4ryn.strata.repositoryanalysis.dto.AnalysisRequest;
 
 import java.time.LocalDate;
 
@@ -47,12 +47,11 @@ class DateRangeValidatorTest {
 
     @Test
     void shouldReturnTrueWhenStartDateIsNull() {
-        RepositoryAnalysisController.AnalysisRequest request =
-                new RepositoryAnalysisController.AnalysisRequest(
-                        "url",
-                        null,
-                        LocalDate.of(2024, 12, 31)
-                );
+        AnalysisRequest request =  new AnalysisRequest(
+                "url",
+                null,
+                LocalDate.of(2024, 12, 31)
+        );
 
         boolean result = validator.isValid(request, context);
 
@@ -62,8 +61,8 @@ class DateRangeValidatorTest {
 
     @Test
     void shouldReturnTrueWhenEndDateIsNull() {
-        RepositoryAnalysisController.AnalysisRequest request =
-                new RepositoryAnalysisController.AnalysisRequest(
+        AnalysisRequest request =
+                new AnalysisRequest(
                         "url",
                         LocalDate.of(2024, 1, 1),
                         null
@@ -77,8 +76,8 @@ class DateRangeValidatorTest {
 
     @Test
     void shouldReturnTrueForValidDateRange() {
-        RepositoryAnalysisController.AnalysisRequest request =
-                new RepositoryAnalysisController.AnalysisRequest(
+        AnalysisRequest request =
+                new AnalysisRequest(
                         "url",
                         LocalDate.of(2020, 1, 1),
                         LocalDate.of(2024, 12, 31)
@@ -94,8 +93,8 @@ class DateRangeValidatorTest {
     @Test
     void shouldReturnTrueWhenStartDateEqualsEndDate() {
         LocalDate sameDate = LocalDate.of(2024, 6, 15);
-        RepositoryAnalysisController.AnalysisRequest request =
-                new RepositoryAnalysisController.AnalysisRequest(
+        AnalysisRequest request =
+                new AnalysisRequest(
                         "url",
                         sameDate,
                         sameDate
@@ -110,10 +109,10 @@ class DateRangeValidatorTest {
 
     @Test
     void shouldReturnTrueWhenStartDateIsExactlyMinDate() {
-        RepositoryAnalysisController.AnalysisRequest request =
-                new RepositoryAnalysisController.AnalysisRequest(
+        AnalysisRequest request =
+                new AnalysisRequest(
                         "url",
-                        LocalDate.of(2000, 1, 1),
+                        LocalDate.of(1970, 1, 1),
                         LocalDate.of(2024, 12, 31)
                 );
 
@@ -126,10 +125,10 @@ class DateRangeValidatorTest {
 
     @Test
     void shouldReturnFalseWhenStartDateIsBeforeMinDate() {
-        RepositoryAnalysisController.AnalysisRequest request =
-                new RepositoryAnalysisController.AnalysisRequest(
+        AnalysisRequest request =
+                new AnalysisRequest(
                         "url",
-                        LocalDate.of(1999, 12, 31),
+                        LocalDate.of(1969, 12, 31),
                         LocalDate.of(2024, 12, 31)
                 );
 
@@ -138,15 +137,15 @@ class DateRangeValidatorTest {
         assertFalse(result);
         verify(context).disableDefaultConstraintViolation();
         verify(context).buildConstraintViolationWithTemplate(
-                "Start date cannot be before 2005-01-01"
+                "Start date cannot be before 1970-01-01"
         );
         verify(violationBuilder).addConstraintViolation();
     }
 
     @Test
     void shouldReturnFalseWhenStartDateIsAfterEndDate() {
-        RepositoryAnalysisController.AnalysisRequest request =
-                new RepositoryAnalysisController.AnalysisRequest(
+        AnalysisRequest request =
+                new AnalysisRequest(
                         "url",
                         LocalDate.of(2024, 12, 31),
                         LocalDate.of(2024, 1, 1)
@@ -164,11 +163,11 @@ class DateRangeValidatorTest {
 
     @Test
     void shouldReturnFalseWithMultipleViolations() {
-        RepositoryAnalysisController.AnalysisRequest request =
-                new RepositoryAnalysisController.AnalysisRequest(
+        AnalysisRequest request =
+                new AnalysisRequest(
                         "url",
-                        LocalDate.of(1999, 12, 31),
-                        LocalDate.of(1999, 6, 1)
+                        LocalDate.of(1969, 12, 31),
+                        LocalDate.of(1969, 6, 1)
                 );
 
         boolean result = validator.isValid(request, context);
@@ -176,7 +175,7 @@ class DateRangeValidatorTest {
         assertFalse(result);
         verify(context).disableDefaultConstraintViolation();
         verify(context).buildConstraintViolationWithTemplate(
-                "Start date cannot be before 2005-01-01"
+                "Start date cannot be before 1970-01-01"
         );
         verify(context).buildConstraintViolationWithTemplate(
                 "Invalid date range: start date must be before or equal to end date"
@@ -186,10 +185,10 @@ class DateRangeValidatorTest {
 
     @Test
     void shouldReturnFalseWhenStartDateIsOneDayBeforeMinDate() {
-        RepositoryAnalysisController.AnalysisRequest request =
-                new RepositoryAnalysisController.AnalysisRequest(
+        AnalysisRequest request =
+                new AnalysisRequest(
                         "url",
-                        LocalDate.of(1999, 12, 31),
+                        LocalDate.of(1969, 12, 31),
                         LocalDate.of(2024, 12, 31)
                 );
 
@@ -200,8 +199,8 @@ class DateRangeValidatorTest {
 
     @Test
     void shouldReturnTrueWhenStartDateIsOneDayAfterMinDate() {
-        RepositoryAnalysisController.AnalysisRequest request =
-                new RepositoryAnalysisController.AnalysisRequest(
+        AnalysisRequest request =
+                new AnalysisRequest(
                         "url",
                         LocalDate.of(2000, 1, 2),
                         LocalDate.of(2024, 12, 31)
@@ -214,8 +213,8 @@ class DateRangeValidatorTest {
 
     @Test
     void shouldReturnFalseWhenStartDateIsOneDayAfterEndDate() {
-        RepositoryAnalysisController.AnalysisRequest request =
-                new RepositoryAnalysisController.AnalysisRequest(
+        AnalysisRequest request =
+                new AnalysisRequest(
                         "url",
                         LocalDate.of(2024, 6, 16),
                         LocalDate.of(2024, 6, 15)

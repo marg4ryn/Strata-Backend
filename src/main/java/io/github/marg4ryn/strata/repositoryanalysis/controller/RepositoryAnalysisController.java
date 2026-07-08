@@ -21,34 +21,34 @@ import java.time.LocalDate;
 @RequestMapping("/analysis")
 public class RepositoryAnalysisController {
 
-    private final AnalysisQueue analysisQueue;
-
-    @GetMapping
-    public SseEmitter startRepositoryAnalysis(
-            @Valid @ModelAttribute AnalysisRequest request,
-            @CurrentUser(required = false) User user
-    ) {
-        SseEmitter emitter = new SseEmitter(0L);
-
-        analysisQueue.submitRepositoryAnalysis(
-                request.repositoryUrl(),
-                request.startDate(),
-                request.endDate(),
-                emitter,
-                user
-        );
-
-        return emitter;
-    }
-
-    @ValidDateRange
-    public record AnalysisRequest(
-            @NotBlank(message = "Repository URL is required")
-            String repositoryUrl,
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-            LocalDate startDate,
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-            LocalDate endDate
-    ) { }
+//    private final AnalysisQueue analysisQueue;
+//
+//    @GetMapping
+//    public SseEmitter startRepositoryAnalysis(
+//            @Valid @ModelAttribute AnalysisRequest request,
+//            @CurrentUser(required = false) User user
+//    ) {
+//        SseEmitter emitter = new SseEmitter(0L);
+//
+//        analysisQueue.submitRepositoryAnalysis(
+//                request.repositoryUrl(),
+//                request.startDate(),
+//                request.endDate(),
+//                emitter,
+//                user
+//        );
+//
+//        return emitter;
+//    }
+//
+//    @ValidDateRange
+//    public record AnalysisRequest(
+//            @NotBlank(message = "Repository URL is required")
+//            String repositoryUrl,
+//            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+//            LocalDate startDate,
+//            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+//            LocalDate endDate
+//    ) { }
 
 }
