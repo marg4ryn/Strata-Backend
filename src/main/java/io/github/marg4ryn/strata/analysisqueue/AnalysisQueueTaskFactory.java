@@ -4,7 +4,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
-import org.springframework.web.socket.WebSocketSession;
 import io.github.marg4ryn.strata.fileanalysis.service.FileAnalysisService;
 import io.github.marg4ryn.strata.common.exception.AnalysisException;
 import io.github.marg4ryn.strata.repositoryanalysis.model.AnalysisInfo;
@@ -35,7 +34,8 @@ public class AnalysisQueueTaskFactory {
             String repositoryUrl,
             LocalDate startDate,
             LocalDate endDate,
-            WebSocketSession session,
+            String timezone,
+            String sessionId,
             User user
     ) {
         log.debug("Creating repository analysis task for: {}", repositoryUrl);
@@ -43,14 +43,14 @@ public class AnalysisQueueTaskFactory {
         Runnable analysisTask = () -> {
             RepositoryInfo repositoryInfo = repositoryInfoCache.get(repositoryUrl);
             if (repositoryInfo != null) {
-                repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, endDate, session, user);
+                repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, endDate, sessionId, user);
             } else {
                 log.error("Repository info not found in cache for repository: {}", repositoryUrl);
                 throw new AnalysisException("Repository information not available");
             }
         };
 
-        return new AnalysisQueueTask(repositoryUrl, endDate, session, analysisTask);
+        return new AnalysisQueueTask(repositoryUrl, endDate, sessionId, analysisTask);
     }
 
     public AnalysisQueueTask createFileAnalysisTask(String analysisId, String filePath, CompletableFuture<Void> future) {

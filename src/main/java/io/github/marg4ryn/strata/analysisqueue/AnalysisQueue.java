@@ -5,8 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
-import io.github.marg4ryn.strata.common.sse.AnalysisSseStatus;
-import io.github.marg4ryn.strata.common.sse.AnalysisSsePublisher;
+import io.github.marg4ryn.strata.repositoryanalysis.websocket.AnalysisWebSocketStatus;
 import io.github.marg4ryn.strata.repositorymanagement.model.RepositoryInfo;
 import io.github.marg4ryn.strata.repositorymanagement.operation.RepositoryStateManager;
 import io.github.marg4ryn.strata.repositorymanagement.service.RepositoryManagementService;
@@ -19,9 +18,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import io.github.marg4ryn.strata.user.model.User;
-import org.springframework.web.socket.WebSocketSession;
 
 @Slf4j
 @Component
@@ -39,6 +36,8 @@ public class AnalysisQueue {
     private final ConcurrentHashMap<String, AtomicInteger> runningTasksCount;
     private final ConcurrentHashMap<String, Phaser> dateCompletionPhasers;
     private final ConcurrentHashMap<String, RepositoryInfo> repositoryInfoCache;
+    private final ConcurrentHashMap<String, AnalysisQueueTask> pendingTasksBySession;
+    private final ConcurrentHashMap<String, Future<?>> runningFuturesBySession;
 
     public AnalysisQueue(
             @Qualifier("analysisQueueExecutor") Executor analysisQueueExecutor,
@@ -59,12 +58,14 @@ public class AnalysisQueue {
         this.runningTasksCount = new ConcurrentHashMap<>();
         this.dateCompletionPhasers = new ConcurrentHashMap<>();
         this.repositoryInfoCache = new ConcurrentHashMap<>();
+        this.pendingTasksBySession = new ConcurrentHashMap<>();
+        this.runningFuturesBySession = new ConcurrentHashMap<>();
 
         this.analysisQueueTaskFactory.setRepositoryInfoCache(this.repositoryInfoCache);
     }
 
-    public void submitRepositoryAnalysis(String repositoryUrl, LocalDate startDate, LocalDate endDate, WebSocketSession session, User user) {
-        AnalysisQueueTask task = analysisQueueTaskFactory.createRepositoryAnalysisTask(repositoryUrl, startDate, endDate, session, user);
+    public void submitRepositoryAnalysis(String repositoryUrl, LocalDate startDate, LocalDate endDate, String timezone, String sessionId, User user) {
+        AnalysisQueueTask task = analysisQueueTaskFactory.createRepositoryAnalysisTask(repositoryUrl, startDate, endDate, timezone, sessionId, user);
         submitAnalysis(task);
     }
 
@@ -107,13 +108,14 @@ public class AnalysisQueue {
         if (shouldRunImmediately) {
             log.info("Processing task {} immediately with current batch for repository: {} with endDate: {}",
                     task.getTaskId(), repositoryUrl, task.getEndDate());
-            wsPublisher.sendProgress(task.getSession(), AnalysisSseStatus.QUEUED);
+            wsPublisher.sendProgress(task.getSessionId(), AnalysisWebSocketStatus.QUEUED);
             executeTask(repositoryUrl, task);
 
         } else {
             boolean _ = queue.offer(task);
+            pendingTasksBySession.put(task.getSessionId(), task);
             log.debug("Task {} queued for repository: {}", task.getTaskId(), repositoryUrl);
-            wsPublisher.sendProgress(task.getSession(), AnalysisSseStatus.QUEUED);
+            wsPublisher.sendProgress(task.getSessionId(), AnalysisWebSocketStatus.QUEUED);
 
             AtomicBoolean isProcessing = repositoryProcessingFlags.computeIfAbsent(
                     repositoryUrl, _ -> new AtomicBoolean(false)
@@ -170,7 +172,7 @@ public class AnalysisQueue {
 
                     RepositoryInfo repositoryInfo;
                     try {
-                        WebSocketSession firstSession = batch.getFirst().getSession();
+                        String firstSession = batch.getFirst().getSessionId();
                         repositoryInfo = repositoryManagementService.cloneOrUpdateRepository(repositoryUrl, firstSession);
                         repositoryInfoCache.put(repositoryUrl, repositoryInfo);
 
@@ -255,7 +257,9 @@ public class AnalysisQueue {
     }
 
     private void executeTask(String repositoryUrl, AnalysisQueueTask task) {
-        executorService.submit(() -> {
+        pendingTasksBySession.remove(task.getSessionId());
+
+        Future<?> future = executorService.submit(() -> {
             log.debug("Executing task {} for repository: {}", task.getTaskId(), repositoryUrl);
             try {
                 task.getAnalysisTask().run();
@@ -283,14 +287,35 @@ public class AnalysisQueue {
                 }
             }
         });
+
+        runningFuturesBySession.put(task.getSessionId(), future);
+    }
+
+    public void abort(String sessionId) {
+        AnalysisQueueTask pending = pendingTasksBySession.remove(sessionId);
+        if (pending != null) {
+            String repositoryUrl = pending.getRepositoryUrl();
+            BlockingQueue<AnalysisQueueTask> queue = repositoryQueues.get(repositoryUrl);
+            boolean removedFromQueue = queue != null && queue.remove(pending);
+
+            if (!removedFromQueue) {
+                log.warn("Task for session {} was already picked up from queue before abort could remove it", sessionId);
+            }
+        }
+
+        Future<?> future = runningFuturesBySession.remove(sessionId);
+        if (future != null) {
+            future.cancel(true);
+        }
+
+        log.debug("Abort requested for unknown/already-finished session {}", sessionId);
     }
 
     private void failEntireBatch(List<AnalysisQueueTask> batch, String errorMessage) {
         log.error("Failing entire batch of {} tasks: {}", batch.size(), errorMessage);
         for (AnalysisQueueTask task : batch) {
             try {
-                wsPublisher.sendError(task.getSession(), errorMessage);
-                task.getSession().close();
+                wsPublisher.sendError(task.getSessionId(), errorMessage);
             } catch (Exception e) {
                 log.warn("Failed to send error to session for task {}: {}", task.getTaskId(), e.getMessage());
             }

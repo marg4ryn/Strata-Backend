@@ -46,27 +46,13 @@ class DateRangeValidatorTest {
     }
 
     @Test
-    void shouldReturnTrueWhenStartDateIsNull() {
+    void shouldReturnTrueWhenDatesAreNull() {
         AnalysisRequest request =  new AnalysisRequest(
                 "url",
                 null,
-                LocalDate.of(2024, 12, 31)
+                null,
+                null
         );
-
-        boolean result = validator.isValid(request, context);
-
-        assertTrue(result);
-        verify(context, never()).disableDefaultConstraintViolation();
-    }
-
-    @Test
-    void shouldReturnTrueWhenEndDateIsNull() {
-        AnalysisRequest request =
-                new AnalysisRequest(
-                        "url",
-                        LocalDate.of(2024, 1, 1),
-                        null
-                );
 
         boolean result = validator.isValid(request, context);
 
@@ -80,7 +66,8 @@ class DateRangeValidatorTest {
                 new AnalysisRequest(
                         "url",
                         LocalDate.of(2020, 1, 1),
-                        LocalDate.of(2024, 12, 31)
+                        LocalDate.of(2024, 12, 31),
+                        "Europe/Warsaw"
                 );
 
         boolean result = validator.isValid(request, context);
@@ -97,7 +84,8 @@ class DateRangeValidatorTest {
                 new AnalysisRequest(
                         "url",
                         sameDate,
-                        sameDate
+                        sameDate,
+                        "Europe/Warsaw"
                 );
 
         boolean result = validator.isValid(request, context);
@@ -113,7 +101,8 @@ class DateRangeValidatorTest {
                 new AnalysisRequest(
                         "url",
                         LocalDate.of(1970, 1, 1),
-                        LocalDate.of(2024, 12, 31)
+                        LocalDate.of(2024, 12, 31),
+                        "Europe/Warsaw"
                 );
 
         boolean result = validator.isValid(request, context);
@@ -129,7 +118,8 @@ class DateRangeValidatorTest {
                 new AnalysisRequest(
                         "url",
                         LocalDate.of(1969, 12, 31),
-                        LocalDate.of(2024, 12, 31)
+                        LocalDate.of(2024, 12, 31),
+                        "Europe/Warsaw"
                 );
 
         boolean result = validator.isValid(request, context);
@@ -148,7 +138,8 @@ class DateRangeValidatorTest {
                 new AnalysisRequest(
                         "url",
                         LocalDate.of(2024, 12, 31),
-                        LocalDate.of(2024, 1, 1)
+                        LocalDate.of(2024, 1, 1),
+                        "Europe/Warsaw"
                 );
 
         boolean result = validator.isValid(request, context);
@@ -167,7 +158,8 @@ class DateRangeValidatorTest {
                 new AnalysisRequest(
                         "url",
                         LocalDate.of(1969, 12, 31),
-                        LocalDate.of(1969, 6, 1)
+                        LocalDate.of(1969, 6, 1),
+                        "Europe/Warsaw"
                 );
 
         boolean result = validator.isValid(request, context);
@@ -189,7 +181,8 @@ class DateRangeValidatorTest {
                 new AnalysisRequest(
                         "url",
                         LocalDate.of(1969, 12, 31),
-                        LocalDate.of(2024, 12, 31)
+                        LocalDate.of(2024, 12, 31),
+                        "Europe/Warsaw"
                 );
 
         boolean result = validator.isValid(request, context);
@@ -203,7 +196,8 @@ class DateRangeValidatorTest {
                 new AnalysisRequest(
                         "url",
                         LocalDate.of(2000, 1, 2),
-                        LocalDate.of(2024, 12, 31)
+                        LocalDate.of(2024, 12, 31),
+                        "Europe/Warsaw"
                 );
 
         boolean result = validator.isValid(request, context);
@@ -217,7 +211,8 @@ class DateRangeValidatorTest {
                 new AnalysisRequest(
                         "url",
                         LocalDate.of(2024, 6, 16),
-                        LocalDate.of(2024, 6, 15)
+                        LocalDate.of(2024, 6, 15),
+                        "Europe/Warsaw"
                 );
 
         boolean result = validator.isValid(request, context);

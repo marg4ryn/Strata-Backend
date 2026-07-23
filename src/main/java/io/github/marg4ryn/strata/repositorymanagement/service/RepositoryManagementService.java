@@ -5,9 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.jgit.api.Git;
 import org.springframework.stereotype.Service;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
-import io.github.marg4ryn.strata.common.sse.AnalysisSseStatus;
-import io.github.marg4ryn.strata.common.sse.AnalysisSsePublisher;
+import io.github.marg4ryn.strata.repositoryanalysis.websocket.AnalysisWebSocketStatus;
 import io.github.marg4ryn.strata.common.exception.InvalidRepositoryUrlException;
 import io.github.marg4ryn.strata.repositorymanagement.model.RepositoryInfo;
 import io.github.marg4ryn.strata.repositorymanagement.repository.RepositoryInfoRepository;
@@ -15,7 +13,6 @@ import io.github.marg4ryn.strata.repositorymanagement.operation.RepositoryCloner
 import io.github.marg4ryn.strata.repositorymanagement.operation.RepositoryUpdater;
 import io.github.marg4ryn.strata.repositorymanagement.parser.RepositoryUrlParser;
 import io.github.marg4ryn.strata.repositorymanagement.storage.DiskSpaceManager;
-import org.springframework.web.socket.WebSocketSession;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -33,7 +30,7 @@ public class RepositoryManagementService {
     private final DiskSpaceManager diskSpaceManager;
     private final AnalysisWebSocketPublisher wsPublisher;
 
-    public RepositoryInfo cloneOrUpdateRepository(String repositoryUrl, WebSocketSession session) {
+    public RepositoryInfo cloneOrUpdateRepository(String repositoryUrl, String sessionId) {
         try {
             RepositoryUrlParser.RepositoryData repositoryData = repositoryUrlParser.parse(repositoryUrl);
             Optional<RepositoryInfo> repositoryInfoOptional = repositoryInfoRepository.findByNameAndOwnerAndPlatform(
@@ -45,16 +42,16 @@ public class RepositoryManagementService {
 
             return switch (repositoryState) {
                 case NONEXISTENT -> {
-                    wsPublisher.sendProgress(session, AnalysisSseStatus.CLONING);
+                    wsPublisher.sendProgress(sessionId, AnalysisWebSocketStatus.CLONING);
                     yield repositoryCloner.clone(repositoryData);
                 }
                 case VALID -> {
-                    wsPublisher.sendProgress(session, AnalysisSseStatus.UPDATING);
+                    wsPublisher.sendProgress(sessionId, AnalysisWebSocketStatus.UPDATING);
                     yield repositoryUpdater.update(repositoryInfoOptional.get());
                 }
                 case CORRUPTED, DB_ONLY -> {
                     cleanupRepository(repositoryInfoOptional.get());
-                    wsPublisher.sendProgress(session, AnalysisSseStatus.CLONING);
+                    wsPublisher.sendProgress(sessionId, AnalysisWebSocketStatus.CLONING);
                     yield repositoryCloner.clone(repositoryData);
                 }
             };

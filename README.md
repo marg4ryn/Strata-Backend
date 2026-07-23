@@ -41,13 +41,14 @@ If not provided, the application will use default values or disable specific fea
 
 **General Settings:**
 
-| Variable                         | Default                     | Description                                           |
-|:---------------------------------|:----------------------------|:------------------------------------------------------|
-| `HOST_BASE_URL`                  | `http://localhost:8080/api` | Base URL of the backend API.                          |
-| `PROJECT_BASE_DIRECTORY`         | `/tmp/strata`               | Temporary directory for cloning repositories.         |
-| `REPOSITORIES_MIN_FREE_SPACE_GB` | `10`                        | Minimum disk space (GB) required to perform analysis. |
-| `LOGGING_LEVEL`                  | `INFO`                      | Application logging level.                            |
-| `CORS_ALLOWED_ORIGINS`           | `http://localhost:4200/`    | Frontend origins allowed by CORS policy.              |
+| Variable                           | Default                      | Description                                           |
+|:-----------------------------------|:-----------------------------|:------------------------------------------------------|
+| `HOST_BASE_URL`                    | `http://localhost:8080/api`  | Base URL of the backend API.                          |
+| `PROJECT_BASE_DIRECTORY`           | `/tmp/strata`                | Temporary directory for cloning repositories.         |
+| `REPOSITORIES_MIN_FREE_SPACE_GB`   | `10`                         | Minimum disk space (GB) required to perform analysis. |
+| `LOGGING_LEVEL`                    | `INFO`                       | Application logging level.                            |
+| `CORS_ALLOWED_ORIGINS`             | `http://localhost:4200/`     | Frontend origins allowed by CORS policy.              |
+| `ANALYSIS_SESSION_RETENTION_HOURS` | `48`                         | Storage time of session results.                      |
 
 **External Integrations:**
 

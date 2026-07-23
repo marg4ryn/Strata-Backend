@@ -5,7 +5,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import io.github.marg4ryn.strata.repositoryanalysis.websocket.AnalysisWebSocketPublisher;
 import io.github.marg4ryn.strata.common.exception.InvalidRepositoryUrlException;
 import io.github.marg4ryn.strata.repositorymanagement.model.RepositoryInfo;
 import io.github.marg4ryn.strata.repositorymanagement.operation.RepositoryCloner;
@@ -14,7 +13,6 @@ import io.github.marg4ryn.strata.repositorymanagement.parser.RepositoryUrlParser
 import io.github.marg4ryn.strata.repositorymanagement.repository.RepositoryInfoRepository;
 import io.github.marg4ryn.strata.repositorymanagement.service.RepositoryManagementService;
 import io.github.marg4ryn.strata.repositorymanagement.storage.DiskSpaceManager;
-import org.springframework.web.socket.WebSocketSession;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -38,13 +36,11 @@ class RepositoryManagementServiceTest {
     private RepositoryUpdater repositoryUpdater;
     @Mock
     private DiskSpaceManager diskSpaceManager;
-    @Mock
-    private WebSocketSession session;
-    @Mock
-    private AnalysisWebSocketPublisher wsPublisher;
 
     @InjectMocks
     private RepositoryManagementService repositoryManagementService;
+
+    private static final String SESSION_ID = "test-session-id";
 
     @Test
     void cloneOrUpdateRepositoryWithNonexistentRepositoryClonesSuccessfully() {
@@ -57,7 +53,7 @@ class RepositoryManagementServiceTest {
                 .thenReturn(Optional.empty());
         when(repositoryCloner.clone(repositoryData)).thenReturn(clonedRepositoryInfo);
 
-        RepositoryInfo result = repositoryManagementService.cloneOrUpdateRepository(repositoryUrl, session);
+        RepositoryInfo result = repositoryManagementService.cloneOrUpdateRepository(repositoryUrl, SESSION_ID);
 
         assertEquals(clonedRepositoryInfo, result);
         verify(repositoryCloner).clone(repositoryData);
@@ -86,7 +82,7 @@ class RepositoryManagementServiceTest {
             filesMock.when(() -> Files.isReadable(any())).thenReturn(true);
             filesMock.when(() -> Files.isWritable(any())).thenReturn(true);
 
-            result = spyService.cloneOrUpdateRepository(repositoryUrl, session);
+            result = spyService.cloneOrUpdateRepository(repositoryUrl, SESSION_ID);
         }
 
         assertEquals(updatedRepositoryInfo, result);
@@ -109,7 +105,7 @@ class RepositoryManagementServiceTest {
         doNothing().when(repositoryInfoRepository).delete(corruptedRepositoryInfo);
         when(diskSpaceManager.deleteRepositoryDirectory(any(), any())).thenReturn(true);
 
-        RepositoryInfo result = repositoryManagementService.cloneOrUpdateRepository(repositoryUrl, session);
+        RepositoryInfo result = repositoryManagementService.cloneOrUpdateRepository(repositoryUrl, SESSION_ID);
 
         assertEquals(clonedRepositoryInfo, result);
         verify(repositoryInfoRepository).delete(corruptedRepositoryInfo);
@@ -124,7 +120,7 @@ class RepositoryManagementServiceTest {
 
         when(repositoryUrlParser.parse(repositoryUrl)).thenThrow(new InvalidRepositoryUrlException("Invalid URL"));
 
-        assertThrows(InvalidRepositoryUrlException.class, () -> repositoryManagementService.cloneOrUpdateRepository(repositoryUrl, session));
+        assertThrows(InvalidRepositoryUrlException.class, () -> repositoryManagementService.cloneOrUpdateRepository(repositoryUrl, SESSION_ID));
         verify(repositoryUrlParser).parse(repositoryUrl);
         verifyNoInteractions(repositoryInfoRepository, repositoryCloner, repositoryUpdater);
     }

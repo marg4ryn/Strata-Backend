@@ -1,6 +1,7 @@
 package io.github.marg4ryn.strata.repositoryanalysis.dto;
 
 import io.github.marg4ryn.strata.repositoryanalysis.validation.ValidDateRange;
+import io.github.marg4ryn.strata.repositoryanalysis.validation.ValidTimezone;
 
 import java.time.LocalDate;
 
@@ -8,5 +9,6 @@ import java.time.LocalDate;
 public record AnalysisRequest(
         String repositoryUrl,
         LocalDate startDate,
-        LocalDate endDate
+        LocalDate endDate,
+        @ValidTimezone String timezone
 ) { }

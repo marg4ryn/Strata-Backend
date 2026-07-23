@@ -1,40 +1,77 @@
 package io.github.marg4ryn.strata.repositoryanalysis.websocket;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.marg4ryn.strata.common.sse.AnalysisSseStatus;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
-import java.io.IOException;
 import java.util.Map;
 
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class AnalysisWebSocketPublisher {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final AnalysisSessionRegistry sessionRegistry;
 
-    public void sendProgress(WebSocketSession session, AnalysisSseStatus status) {
-        send(session, "progress", status);
+    public void sendProgress(String sessionId, AnalysisWebSocketStatus status) {
+        send(sessionId, "progress", status);
     }
 
-    public void sendSuccess(WebSocketSession session, String analysisId) {
-        send(session, "success", analysisId);
+    public void sendSuccess(String sessionId, String analysisId) {
+        send(sessionId, "success", analysisId);
+        closeIfOpen(sessionId);
     }
 
-    public void sendError(WebSocketSession session, String errorMessage) {
-        send(session, "error", errorMessage);
+    public void sendError(String sessionId, String errorMessage) {
+        send(sessionId, "error", errorMessage);
+        closeIfOpen(sessionId);
     }
 
-    private void send(WebSocketSession session, String type, Object data) {
+    public void sendAborted(String sessionId) {
+        send(sessionId, "aborted", null);
+        closeIfOpen(sessionId);
+    }
+
+    private void send(String sessionId, String type, Object data) {
+        sessionRegistry.updateLastStatus(sessionId, type, data);
+        WebSocketSession session = sessionRegistry.getSession(sessionId);
+        if (session != null) {
+            sendRaw(session, type, data);
+        }
+    }
+
+    private void closeIfOpen(String sessionId) {
+        WebSocketSession session = sessionRegistry.getSession(sessionId);
+        if (session != null && session.isOpen()) {
+            try {
+                session.close(CloseStatus.NORMAL);
+            } catch (Exception e) {
+                log.warn("Failed to close session {}: {}", sessionId, e.getMessage());
+            }
+        }
+    }
+
+    public void replayLastStatus(String sessionId, WebSocketSession session) {
+        AnalysisSessionRegistry.StatusSnapshot snapshot = sessionRegistry.getLastStatus(sessionId);
+        if (snapshot != null) {
+            sendRaw(session, snapshot.type(), snapshot.data());
+        } else {
+            sendError(sessionId, "The time to receive analysis results has expired. Please restart the analysis.");
+        }
+    }
+
+    private void sendRaw(WebSocketSession session, String type, Object data) {
         try {
             if (session.isOpen()) {
                 var payload = Map.of("type", type, "data", data);
                 session.sendMessage(new TextMessage(objectMapper.writeValueAsString(payload)));
             }
-        } catch (IOException e) {
+        } catch (Exception e) {
             log.error("Failed to send WS message: {}", e.getMessage());
         }
     }
