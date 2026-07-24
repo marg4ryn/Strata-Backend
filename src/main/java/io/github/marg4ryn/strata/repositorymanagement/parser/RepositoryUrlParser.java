@@ -18,8 +18,7 @@ public class RepositoryUrlParser {
     public RepositoryData parse(String repositoryUrl) throws IllegalArgumentException {
         Matcher matcher = REPOSITORY_URL_PATTERN.matcher(repositoryUrl);
         if (!matcher.matches()) {
-            throw new InvalidRepositoryUrlException("Invalid repository URL: " + repositoryUrl
-                    + ", only GitHub and GitLab HTTPS URLs are supported");
+            throw new InvalidRepositoryUrlException("Invalid repository URL - only GitHub and GitLab HTTPS URLs are supported");
         }
 
         String platform = matcher.group("platform");
