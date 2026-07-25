@@ -78,6 +78,7 @@ public class AnalysisWebSocketHandler extends TextWebSocketHandler {
         User user = (User) session.getAttributes().get("user");
 
         sessionRegistry.register(sessionId, session);
+        sessionRegistry.initState(sessionId);
 
         analysisQueue.submitRepositoryAnalysis(
                 request.repositoryUrl(),
@@ -98,8 +99,6 @@ public class AnalysisWebSocketHandler extends TextWebSocketHandler {
             Map<?, ?> payload = objectMapper.readValue(message.getPayload(), Map.class);
             if ("abort".equals(payload.get("type"))) {
                 analysisQueue.abort(sessionId);
-                publisher.sendAborted(sessionId);
-                session.close(CloseStatus.NORMAL);
             }
         } catch (Exception e) {
             log.error("Failed to process WS message for session {}: {}", sessionId, e.getMessage());

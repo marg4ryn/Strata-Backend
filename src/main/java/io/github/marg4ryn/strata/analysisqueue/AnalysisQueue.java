@@ -1,5 +1,6 @@
 package io.github.marg4ryn.strata.analysisqueue;
 
+import io.github.marg4ryn.strata.repositoryanalysis.websocket.AnalysisSessionRegistry;
 import io.github.marg4ryn.strata.repositoryanalysis.websocket.AnalysisWebSocketPublisher;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -29,6 +30,7 @@ public class AnalysisQueue {
     private final RepositoryManagementService repositoryManagementService;
     private final RepositoryStateManager repositoryStateManager;
     private final AnalysisQueueTaskFactory analysisQueueTaskFactory;
+    private final AnalysisSessionRegistry sessionRegistry;
 
     private final ConcurrentHashMap<String, BlockingQueue<AnalysisQueueTask>> repositoryQueues;
     private final ConcurrentHashMap<String, AtomicBoolean> repositoryProcessingFlags;
@@ -51,6 +53,7 @@ public class AnalysisQueue {
         this.repositoryManagementService = repositoryManagementService;
         this.repositoryStateManager = repositoryStateManager;
         this.analysisQueueTaskFactory = analysisQueueTaskFactory;
+        this.sessionRegistry = new AnalysisSessionRegistry();
 
         this.repositoryQueues = new ConcurrentHashMap<>();
         this.repositoryProcessingFlags = new ConcurrentHashMap<>();
@@ -292,23 +295,41 @@ public class AnalysisQueue {
     }
 
     public void abort(String sessionId) {
+        if (!sessionRegistry.tryTransition(sessionId, AnalysisSessionRegistry.SessionState.RUNNING, AnalysisSessionRegistry.SessionState.ABORT_REQUESTED)) {
+            log.info("Abort ignored for session {} - analysis already finished", sessionId);
+            return;
+        }
+
         AnalysisQueueTask pending = pendingTasksBySession.remove(sessionId);
+        Future<?> future = runningFuturesBySession.remove(sessionId);
+
         if (pending != null) {
+            // case 1: the task was still waiting in the queue, it did not have time to start
             String repositoryUrl = pending.getRepositoryUrl();
             BlockingQueue<AnalysisQueueTask> queue = repositoryQueues.get(repositoryUrl);
             boolean removedFromQueue = queue != null && queue.remove(pending);
 
             if (!removedFromQueue) {
-                log.warn("Task for session {} was already picked up from queue before abort could remove it", sessionId);
+                log.warn("Task for session {} was picked up from queue right before abort - relying on Future.cancel", sessionId);
+            } else {
+                log.info("Task for session {} removed from queue before execution started", sessionId);
             }
         }
 
-        Future<?> future = runningFuturesBySession.remove(sessionId);
         if (future != null) {
-            future.cancel(true);
+            // case 2: the task is already executing - we interrupt the thread
+            boolean cancelled = future.cancel(true);
+            log.info("Cancel signal sent for running task, session {}, success={}", sessionId, cancelled);
         }
 
-        log.debug("Abort requested for unknown/already-finished session {}", sessionId);
+        if (pending == null && future == null) {
+            // case 3: nothing found in maps - task is probably just finishing
+            log.debug("No pending/running task found for session {} - likely finishing concurrently", sessionId);
+        }
+
+        // regardless of the case - since we won the CAS, we are responsible for confirming the termination to the client
+        wsPublisher.sendAborted(sessionId);
+        sessionRegistry.clearState(sessionId);
     }
 
     private void failEntireBatch(List<AnalysisQueueTask> batch, String errorMessage) {

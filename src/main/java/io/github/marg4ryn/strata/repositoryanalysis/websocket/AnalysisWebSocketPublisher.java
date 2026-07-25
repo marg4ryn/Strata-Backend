@@ -9,11 +9,16 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 @Component
 @Slf4j
 @RequiredArgsConstructor
 public class AnalysisWebSocketPublisher {
+
+    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final AnalysisSessionRegistry sessionRegistry;
@@ -34,7 +39,7 @@ public class AnalysisWebSocketPublisher {
 
     public void sendAborted(String sessionId) {
         send(sessionId, "aborted", null);
-        closeIfOpen(sessionId);
+        scheduler.schedule(() -> closeIfOpen(sessionId), 2000, TimeUnit.MILLISECONDS);
     }
 
     private void send(String sessionId, String type, Object data) {
