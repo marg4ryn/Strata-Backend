@@ -1,28 +1,26 @@
-version: "3.8"
+name: strata-backend
 
 services:
-  # ==========================================
-  # MONGODB
-  # ==========================================
   mongodb:
-    image: mongo:latest
+    # Spring Boot 3.5 ships MongoDB Java driver 5.5, which supports MongoDB up to 8.0
+    image: mongo:8.0.38
     container_name: mongo
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     environment:
-      - MONGO_INITDB_ROOT_USERNAME=root
-      - MONGO_INITDB_ROOT_PASSWORD=secret
+      - MONGO_INITDB_ROOT_USERNAME=${MONGO_USERNAME}
+      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_PASSWORD}
     volumes:
       - mongo-data:/data/db
     networks:
       - app-net
 
-  # ==========================================
-  # SONARQUBE
-  # ==========================================
   sonar:
-    image: sonarqube:community
+    # 26.10 is the last Community Build that bundles the Rust, Ruby and Scala analyzers
+    image: sonarqube:26.10.0.133078-community
     container_name: sonarqube
+    # Optional: started only with `--profile sonar` or COMPOSE_PROFILES=sonar in .env
+    profiles: ["sonar"]
     ports:
       - "9000:9000"
     volumes:
@@ -32,9 +30,6 @@ services:
     networks:
       - app-net
 
-  # ==========================================
-  # BACKEND SERVICE
-  # ==========================================
   backend:
     image: strata-backend
     build: .
@@ -43,10 +38,10 @@ services:
       - "8080:8080"
     depends_on:
       - mongodb
-      - sonar
+    env_file: .env
     environment:
       # --- Database Configuration ---
-      - MONGODB_URI=mongodb://root:secret@mongodb:27017/strata?authSource=admin
+      - MONGODB_URI=mongodb://${MONGO_USERNAME}:${MONGO_PASSWORD}@mongodb:27017/strata?authSource=admin
 
       # --- Integrations ---
       - SONAR_HOST_URL=http://sonar:9000
@@ -56,22 +51,10 @@ services:
       - CORS_ALLOWED_ORIGINS=http://localhost:4200
       - LOGGING_LEVEL=INFO
 
-      # --- Security / Cookies ---
-      # Please generate a secure random base64 string for JWT_SECRET in production using a command like:
-      # openssl rand -base64 128
-      - JWT_SECRET=2G0pyN02dNXV/lBXSUde9jyqFw6TCp2qVUi5sGxMl+OMeEZsin8Mkbs7Cngpnfc85CPHLiXvcIHssquQQ67htcBcavdfy7C0qPnpscnviaxTEi4BTRxqahRuSzRADFyMaOG4YOxrlxi/nKrPP/T4gDresSYEaJ2Bv9k8z5ghtmw=
+      # --- Cookies ---
       - COOKIE_SECURE=false
       - COOKIE_DOMAIN=localhost
       - COOKIE_SAME_SITE=Lax
-
-      # --- Auth & Google (Optional/Secrets) ---
-      # Uncomment and set these variables if using Google OAuth
-      # - GOOGLE_CLIENT_ID=your-google-client-id
-      # - GOOGLE_CLIENT_SECRET=your-google-client-secret
-      # - LOGIN_REDIRECT_URL=http://localhost:4200/auth/callback
-      # - GOOGLE_PROJECT_ID=your-google-project-id
-      # - GOOGLE_APPLICATION_CREDENTIALS=/path/to/your/service-account-file.json
-
     networks:
       - app-net
 

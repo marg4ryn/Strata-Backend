@@ -120,6 +120,7 @@ class SonarServiceTest {
         String projectName = "name";
         SonarAnalysisStatus status = new SonarAnalysisStatus(repoAnalysisId, projectKey, SonarAnalysisState.PENDING, "Pending");
         status.setId(repoAnalysisId);
+        when(sonarClient.isAvailable()).thenReturn(true);
         when(sonarProperties.getToken()).thenReturn("token");
         when(sonarClient.validateToken(anyString())).thenReturn(true);
         when(sonarAnalysisStatusRepository.save(any(SonarAnalysisStatus.class))).thenReturn(status);
@@ -135,6 +136,25 @@ class SonarServiceTest {
             assertNotNull(result);
             verify(sonarAnalysisStatusRepository).save(any(SonarAnalysisStatus.class));
             verify(sonarAnalysisExecutor).runAnalysisAsync(anyString(), anyString(), any(), anyString(), anyString());
+        }
+    }
+
+    @Test
+    void runAnalysisShouldSkipAnalysisWhenSonarIsNotAvailable() {
+        Path projectPath = Path.of("/valid/path");
+        when(sonarClient.isAvailable()).thenReturn(false);
+
+        try (var filesMock = mockStatic(Files.class)) {
+            filesMock.when(() -> Files.exists(projectPath)).thenReturn(true);
+            filesMock.when(() -> Files.isDirectory(projectPath)).thenReturn(true);
+
+            CompletableFuture<SonarResultDownloader.SonarAnalysisResults> result = sonarService.runAnalysis("123", projectPath, "key", "name");
+
+            assertNotNull(result);
+            assertNull(result.join());
+            verify(sonarClient, never()).logIn();
+            verify(sonarAnalysisStatusRepository, never()).save(any(SonarAnalysisStatus.class));
+            verify(sonarAnalysisExecutor, never()).runAnalysisAsync(anyString(), anyString(), any(), anyString(), anyString());
         }
     }
 }

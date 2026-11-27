@@ -2,9 +2,12 @@ FROM maven:3.9.11-eclipse-temurin-25-alpine AS builder
 
 WORKDIR /app
 
-COPY . .
+COPY pom.xml .
+COPY src ./src
 
-RUN mvn clean package -DskipTests
+# The Maven repository is kept in a BuildKit cache between builds,
+# so dependencies are downloaded once instead of on every build.
+RUN --mount=type=cache,target=/root/.m2 mvn -B clean package -DskipTests
 
 
 FROM maven:3.9.11-eclipse-temurin-25

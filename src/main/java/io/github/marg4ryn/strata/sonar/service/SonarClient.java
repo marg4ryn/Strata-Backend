@@ -26,6 +26,22 @@ public class SonarClient {
     private final SonarProperties sonarProperties;
 
 
+    public boolean isAvailable() {
+        try {
+            URI uri = UriComponentsBuilder
+                    .fromUriString(sonarProperties.getHostUrl())
+                    .path("/api/system/status")
+                    .build()
+                    .encode()
+                    .toUri();
+
+            var response = restTemplate.getForEntity(uri, Map.class);
+            return response.getBody() != null && "UP".equals(response.getBody().get("status"));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public String generateToken(String tokenName) {
         try {
             String auth = sonarProperties.getLogin() + ":" + sonarProperties.getPassword();

@@ -55,6 +55,11 @@ public class SonarService {
             throw new ObjectNotFoundException("Project path does not exist or is not a directory");
         }
 
+        if (!sonarClient.isAvailable()) {
+            log.warn("SonarQube is not available at {}. Skipping static analysis.", sonarProperties.getHostUrl());
+            return CompletableFuture.completedFuture(null);
+        }
+
         if (prepareConnection()) {
             SonarAnalysisStatus status = new SonarAnalysisStatus(repoAnalysisId, projectKey, SonarAnalysisState.PENDING, "SonarQube analysis is pending.");
             status = sonarAnalysisStatusRepository.save(status);
@@ -62,7 +67,7 @@ public class SonarService {
             return sonarAnalysisExecutor.runAnalysisAsync(repoAnalysisId, status.getId(), projectPath, status.getProjectKey(), projectName);
         } else {
             log.error("Failed to prepare SonarQube connection. Analysis not started.");
-            return null;
+            return CompletableFuture.completedFuture(null);
         }
     }
 
