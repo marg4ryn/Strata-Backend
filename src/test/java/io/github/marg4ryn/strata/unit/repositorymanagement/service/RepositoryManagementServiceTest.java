@@ -6,6 +6,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import io.github.marg4ryn.strata.common.exception.InvalidRepositoryUrlException;
+import io.github.marg4ryn.strata.repositoryanalysis.websocket.AnalysisWebSocketPublisher;
+import io.github.marg4ryn.strata.repositoryanalysis.websocket.AnalysisWebSocketStatus;
 import io.github.marg4ryn.strata.repositorymanagement.model.RepositoryInfo;
 import io.github.marg4ryn.strata.repositorymanagement.operation.RepositoryCloner;
 import io.github.marg4ryn.strata.repositorymanagement.operation.RepositoryUpdater;
@@ -36,6 +38,8 @@ class RepositoryManagementServiceTest {
     private RepositoryUpdater repositoryUpdater;
     @Mock
     private DiskSpaceManager diskSpaceManager;
+    @Mock
+    private AnalysisWebSocketPublisher wsPublisher;
 
     @InjectMocks
     private RepositoryManagementService repositoryManagementService;
@@ -57,6 +61,7 @@ class RepositoryManagementServiceTest {
 
         assertEquals(clonedRepositoryInfo, result);
         verify(repositoryCloner).clone(repositoryData);
+        verify(wsPublisher).sendProgress(SESSION_ID, AnalysisWebSocketStatus.CLONING);
     }
 
     @Test
@@ -87,6 +92,7 @@ class RepositoryManagementServiceTest {
 
         assertEquals(updatedRepositoryInfo, result);
         verify(repositoryUpdater).update(existingRepositoryInfo);
+        verify(wsPublisher).sendProgress(SESSION_ID, AnalysisWebSocketStatus.UPDATING);
     }
 
 
@@ -111,6 +117,7 @@ class RepositoryManagementServiceTest {
         verify(repositoryInfoRepository).delete(corruptedRepositoryInfo);
         verify(diskSpaceManager).deleteRepositoryDirectory(any(), any());
         verify(repositoryCloner).clone(repositoryData);
+        verify(wsPublisher).sendProgress(SESSION_ID, AnalysisWebSocketStatus.CLONING);
     }
 
 
@@ -122,7 +129,7 @@ class RepositoryManagementServiceTest {
 
         assertThrows(InvalidRepositoryUrlException.class, () -> repositoryManagementService.cloneOrUpdateRepository(repositoryUrl, SESSION_ID));
         verify(repositoryUrlParser).parse(repositoryUrl);
-        verifyNoInteractions(repositoryInfoRepository, repositoryCloner, repositoryUpdater);
+        verifyNoInteractions(repositoryInfoRepository, repositoryCloner, repositoryUpdater, wsPublisher);
     }
 
 }

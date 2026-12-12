@@ -7,6 +7,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.activitytrends.ActivityTrendsAnalyzer;
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.activitytrends.ActivityTrendsContext;
+import io.github.marg4ryn.strata.repositoryanalysis.analyzer.commits.CommitsAnalyzer;
+import io.github.marg4ryn.strata.repositoryanalysis.analyzer.commits.CommitsAnalyzerContext;
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.coupling.CouplingAnalyzer;
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.coupling.CouplingAnalyzerContext;
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.fileinfo.FileInfoAnalyzer;
@@ -58,6 +60,7 @@ public class RepositoryAnalysisService {
     private final FileInfoAnalyzer fileInfoAnalyzer;
     private final ActivityTrendsAnalyzer activityTrendsAnalyzer;
     private final CouplingAnalyzer couplingAnalyzer;
+    private final CommitsAnalyzer commitsAnalyzer;
     private final AnalysisStatisticsCalculator analysisStatisticsCalculator;
 
     public void runRepositoryAnalysis(
@@ -144,11 +147,17 @@ public class RepositoryAnalysisService {
             FileInfoAnalyzerContext fileInfoContext = fileInfoAnalyzer.startAnalysis(analysisId, repositoryPath, endDate);
             ActivityTrendsContext activityTrendsContext = activityTrendsAnalyzer.startAnalysis(analysisId, endDate);
             CouplingAnalyzerContext couplingContext = couplingAnalyzer.startAnalysis(analysisId, repositoryPath, endDate);
+            CommitsAnalyzerContext commitsContext = commitsAnalyzer.startAnalysis(analysisId);
 
             try (CommitStream commitStream = logExtractor.extractAndParseCommits(repositoryPath, startDate, endDate)) {
                 try (Stream<Commit> commits = commitStream.getStream()) {
                     commits.forEach(commit -> {
                         Commit filteredCommit = analysisFileFilter.filterCommit(commit);
+                        commitsAnalyzer.processCommit(filteredCommit, commitsContext);
+
+                        // Merges and commits without file changes are only listed, not analyzed.
+                        if (!commit.hasChangedFiles()) return;
+
                         knowledgeAnalyzer.processCommit(filteredCommit, knowledgeContext);
                         authorsAnalyzer.processCommit(filteredCommit, authorsContext);
                         fileInfoAnalyzer.processCommit(filteredCommit, fileInfoContext);
@@ -171,6 +180,7 @@ public class RepositoryAnalysisService {
             fileInfoAnalyzer.finishAnalysis(fileInfoContext, analysisInfo);
             activityTrendsAnalyzer.finishAnalysis(activityTrendsContext);
             couplingAnalyzer.finishAnalysis(couplingContext);
+            commitsAnalyzer.finishAnalysis(commitsContext);
 
             knowledgeAnalyzer.enrichAnalysisData(knowledgeContext);
             authorsAnalyzer.enrichAnalysisData(authorsContext);
@@ -186,6 +196,7 @@ public class RepositoryAnalysisService {
             reportSuccess(sessionId, analysisId);
 
         } catch (Exception e) {
+            commitsAnalyzer.discardAnalysis(analysisId);
             analysisInfo.markAsFailed();
             analysisInfoRepository.save(analysisInfo);
             throw e;

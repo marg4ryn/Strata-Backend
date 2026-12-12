@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -20,11 +22,23 @@ import java.util.stream.StreamSupport;
 @Component
 public class LogParser {
 
-    private static final Pattern LOG_HEADER_PATTERN = Pattern.compile(
-            "\\[(?<hash>[^]]+)]\\s" +
-            "(?<date>\\d{4}-\\d{2}-\\d{2})\\n" +
-            "(?<author>[^<]+)\\s<(?<email>[^>]+)>"
-    );
+    /** Starts every commit record. */
+    static final char RECORD_START = '\u001e';
+    /** Separates the header fields of a commit. */
+    static final char FIELD_SEPARATOR = '\u001f';
+    /** Ends the header of a commit; the numstat lines follow. */
+    static final char HEADER_END = '\u001d';
+
+    /**
+     * The git log format this parser reads: hash, parents, author date, committer date,
+     * author name, author email, subject and body, separated by control characters, because
+     * the body can span many lines and hold any text.
+     */
+    public static final String GIT_LOG_FORMAT =
+            "%x1e%H%x1f%P%x1f%aI%x1f%cI%x1f%an%x1f%ae%x1f%s%x1f%b%x1d";
+
+    private static final int HEADER_FIELDS = 8;
+
     private static final Pattern FILE_CHANGE_PATTERN = Pattern.compile(
             "(?<added>\\d+|-)\\s+(?<removed>\\d+|-)\\s+(?<file>[^\\n]+)"
     );
@@ -84,22 +98,17 @@ public class LogParser {
             try {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    if (line.isBlank()) continue;
+                    if (line.indexOf(RECORD_START) == 0 && !block.isEmpty()) {
+                        nextCommit = parseBlock(block.toString());
+                        block.setLength(0);
+                        block.append(line).append('\n');
 
-                    if (line.startsWith("[")) {
-                        if (!block.isEmpty()) {
-                            nextCommit = parseBlock(block.toString());
-                            block.setLength(0);
-
-                            if (nextCommit != null) {
-                                block.append(line).append("\n");
-                                hasNextCached = true;
-                                return;
-                            }
+                        if (nextCommit != null) {
+                            hasNextCached = true;
+                            return;
                         }
-                        block.append(line).append("\n");
                     } else {
-                        block.append(line).append("\n");
+                        block.append(line).append('\n');
                     }
                 }
 
@@ -140,23 +149,48 @@ public class LogParser {
     }
 
     private Commit parseBlock(String block) {
-        Matcher matcher = LOG_HEADER_PATTERN.matcher(block);
-        if (!matcher.find()) return null;
+        if (block.isEmpty() || block.charAt(0) != RECORD_START) return null;
 
-        String hash = matcher.group("hash");
-        String date = matcher.group("date");
-        String author = matcher.group("author");
-        String email = matcher.group("email");
+        int headerEnd = block.indexOf(HEADER_END);
+        if (headerEnd < 0) return null;
 
-        int headerEnd = matcher.end();
-        String filesBlock = block.substring(headerEnd).trim();
-        List<FileChange> changedFiles = parseFileChanges(filesBlock);
+        String[] fields = block.substring(1, headerEnd).split(String.valueOf(FIELD_SEPARATOR), HEADER_FIELDS);
+        if (fields.length < HEADER_FIELDS) return null;
 
-        if (changedFiles.isEmpty()) {
+        String hash = fields[0].trim();
+        if (hash.isEmpty()) return null;
+
+        OffsetDateTime authorDate;
+        OffsetDateTime committerDate;
+        try {
+            authorDate = OffsetDateTime.parse(fields[2].trim());
+            committerDate = OffsetDateTime.parse(fields[3].trim());
+        } catch (DateTimeParseException _) {
+            log.warn("Skipping commit {} with an unreadable date", hash);
             return null;
         }
 
-        return new Commit(hash, date, author, email, changedFiles);
+        List<String> parents = fields[1].isBlank()
+                ? List.of()
+                : List.of(fields[1].trim().split("\\s+"));
+        String author = fields[4].trim();
+        String email = fields[5].trim();
+        String subject = fields[6].trim();
+        String body = fields[7].strip();
+
+        List<FileChange> changedFiles = parseFileChanges(block.substring(headerEnd + 1).trim());
+
+        return new Commit(
+                hash,
+                committerDate.toLocalDate().toString(),
+                author,
+                email,
+                changedFiles,
+                parents,
+                authorDate,
+                subject,
+                body.isEmpty() ? null : body
+        );
     }
 
     private List<FileChange> parseFileChanges(String filesBlock) {
@@ -167,10 +201,18 @@ public class LogParser {
 
         while (matcher.find()) {
             String filePath = matcher.group("file").trim();
-            int linesAdded = parseNumberOfLines(matcher.group("added"));
-            int linesDeleted = parseNumberOfLines(matcher.group("removed"));
+            String added = matcher.group("added");
+            String removed = matcher.group("removed");
+            boolean binary = "-".equals(added) && "-".equals(removed);
 
-            FileChange fileChange = checkForFilePathChange(new FileChange(filePath, linesAdded, linesDeleted));
+            FileChange fileChange = checkForFilePathChange(new FileChange(
+                    filePath,
+                    parseNumberOfLines(added),
+                    parseNumberOfLines(removed),
+                    null,
+                    null,
+                    binary
+            ));
             fileChanges.add(fileChange);
         }
 

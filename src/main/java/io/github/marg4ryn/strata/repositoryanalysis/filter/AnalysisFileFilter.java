@@ -149,13 +149,7 @@ public class AnalysisFileFilter {
             return commit;
         }
 
-        return new Commit(
-                commit.hash(),
-                commit.date(),
-                commit.author(),
-                commit.email(),
-                filteredFiles
-        );
+        return commit.withChangedFiles(filteredFiles);
     }
 
     public Set<String> filterFileNames(Set<String> fileNames) {

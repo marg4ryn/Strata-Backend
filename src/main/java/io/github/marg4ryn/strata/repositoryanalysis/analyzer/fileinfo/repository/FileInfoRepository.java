@@ -7,6 +7,7 @@ import io.github.marg4ryn.strata.repositoryanalysis.analyzer.fileinfo.dto.FileTy
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.fileinfo.dto.LineStatistics;
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.fileinfo.model.FileInfo;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -80,6 +81,8 @@ public interface FileInfoRepository extends MongoRepository<FileInfo, String> {
 
 
     List<RepositoryItemProjection> findAllPathNamesByAnalysisId(String analysisId);
+
+    List<RepositoryItemProjection> findAllPathNamesByAnalysisIdAndFilePathIn(String analysisId, Collection<String> filePaths);
 
     List<FileTypeProjection> findAllTypesByAnalysisId(String analysisId);
 

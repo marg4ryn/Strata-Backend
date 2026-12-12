@@ -326,4 +326,19 @@ class RepositoryFileUrlBuilderTest {
                 .isEqualTo("https://gitlab.com/user/repo/-/blob/abc123/src/main/java/Example.java");
     }
 
+    @Test
+    void buildCommitUrl_linksToTheCommitOnGitHubAndGitLab() {
+        assertThat(RepositoryFileUrlBuilder.buildCommitUrl("GitHub", GITHUB_REPO, COMMIT_HASH))
+                .isEqualTo("https://github.com/user/repo/commit/abc123");
+        assertThat(RepositoryFileUrlBuilder.buildCommitUrl("gitlab", GITLAB_REPO, COMMIT_HASH))
+                .isEqualTo("https://gitlab.com/user/repo/-/commit/abc123");
+    }
+
+    @Test
+    void buildCommitUrl_returnsNullForOtherPlatformsOrMissingInput() {
+        assertThat(RepositoryFileUrlBuilder.buildCommitUrl("bitbucket", GITHUB_REPO, COMMIT_HASH)).isNull();
+        assertThat(RepositoryFileUrlBuilder.buildCommitUrl("github", null, COMMIT_HASH)).isNull();
+        assertThat(RepositoryFileUrlBuilder.buildCommitUrl("github", GITHUB_REPO, " ")).isNull();
+    }
+
 }

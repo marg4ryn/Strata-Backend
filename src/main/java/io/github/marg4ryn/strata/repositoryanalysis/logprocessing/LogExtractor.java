@@ -21,7 +21,6 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 public class LogExtractor {
 
-    private static final String GIT_LOG_FORMAT = "[%h] %cd%n%an <%ae>";
     private static final int PROCESS_COMPLETION_TIMEOUT_SECONDS = 30;
 
     private final LogParser logParser;
@@ -51,8 +50,7 @@ public class LogExtractor {
 
         List<String> command = Stream.of(
                     "git", "log",
-                    "--pretty=format:" + GIT_LOG_FORMAT,
-                    "--date=short",
+                    "--pretty=format:" + LogParser.GIT_LOG_FORMAT,
                     "--numstat",
                     "--reverse",
                     sinceDate != null ? "--since=" + sinceDate.format(DateTimeFormatter.ISO_LOCAL_DATE) : null,

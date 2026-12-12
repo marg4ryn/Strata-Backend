@@ -1,5 +1,6 @@
 package io.github.marg4ryn.strata.unit.repositoryanalysis.service;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -11,6 +12,8 @@ import io.github.marg4ryn.strata.repositoryanalysis.analyzer.activitytrends.Acti
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.activitytrends.ActivityTrendsContext;
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.authors.AuthorsAnalyzer;
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.authors.AuthorsAnalyzerContext;
+import io.github.marg4ryn.strata.repositoryanalysis.analyzer.commits.CommitsAnalyzer;
+import io.github.marg4ryn.strata.repositoryanalysis.analyzer.commits.CommitsAnalyzerContext;
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.coupling.CouplingAnalyzer;
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.coupling.CouplingAnalyzerContext;
 import io.github.marg4ryn.strata.repositoryanalysis.analyzer.fileinfo.FileInfoAnalyzer;
@@ -26,6 +29,7 @@ import io.github.marg4ryn.strata.repositoryanalysis.logprocessing.model.Commit;
 import io.github.marg4ryn.strata.repositoryanalysis.model.AnalysisInfo;
 import io.github.marg4ryn.strata.repositoryanalysis.repository.AnalysisInfoRepository;
 import io.github.marg4ryn.strata.repositoryanalysis.service.RepositoryAnalysisService;
+import io.github.marg4ryn.strata.repositoryanalysis.websocket.AnalysisSessionRegistry;
 import io.github.marg4ryn.strata.repositoryanalysis.websocket.AnalysisWebSocketStatus;
 import io.github.marg4ryn.strata.repositoryanalysis.websocket.AnalysisWebSocketPublisher;
 import io.github.marg4ryn.strata.common.exception.InvalidRepositoryUrlException;
@@ -61,11 +65,19 @@ public class RepositoryAnalysisServiceTest {
     @Mock private FileInfoAnalyzer fileInfoAnalyzer;
     @Mock private ActivityTrendsAnalyzer activityTrendsAnalyzer;
     @Mock private CouplingAnalyzer couplingAnalyzer;
+    @Mock private CommitsAnalyzer commitsAnalyzer;
     @Mock private AnalysisStatisticsCalculator analysisStatisticsCalculator;
     @Mock private AnalysisFileFilter analysisFileFilter;
+    @Mock private AnalysisSessionRegistry sessionRegistry;
 
     @InjectMocks
     private RepositoryAnalysisService repositoryAnalysisService;
+
+    @BeforeEach
+    void allowSessionToFinish() {
+        // No abort in these tests: the running session may always move to FINISHED.
+        lenient().when(sessionRegistry.tryTransition(anyString(), any(), any())).thenReturn(true);
+    }
 
     private CommitStream mockCommitStream(Stream<Commit> commits) {
         CommitStream commitStream = mock(CommitStream.class);
@@ -327,14 +339,90 @@ public class RepositoryAnalysisServiceTest {
         when(analysisFileFilter.filterCommit(commit1)).thenReturn(commit1);
         when(analysisFileFilter.filterCommit(commit2)).thenReturn(commit2);
         when(analysisFileFilter.filterCommit(commit3)).thenReturn(commit3);
+        when(commit1.hasChangedFiles()).thenReturn(true);
+        when(commit2.hasChangedFiles()).thenReturn(true);
+        when(commit3.hasChangedFiles()).thenReturn(true);
+
+        CommitsAnalyzerContext commitsContext = mock(CommitsAnalyzerContext.class);
+        when(commitsAnalyzer.startAnalysis(anyString())).thenReturn(commitsContext);
 
         repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, sessionId, null);
 
+        verify(commitsAnalyzer, times(3)).processCommit(any(Commit.class), eq(commitsContext));
+        verify(commitsAnalyzer).finishAnalysis(commitsContext);
         verify(knowledgeAnalyzer, times(3)).processCommit(any(Commit.class), eq(knowledgeContext));
         verify(authorsAnalyzer, times(3)).processCommit(any(Commit.class), eq(authorsContext));
         verify(fileInfoAnalyzer, times(3)).processCommit(any(Commit.class), eq(fileInfoContext));
         verify(activityTrendsAnalyzer, times(3)).processCommit(any(Commit.class), eq(activityTrendsContext));
         verify(couplingAnalyzer, times(3)).processCommit(any(Commit.class), eq(couplingContext));
+    }
+
+    @Test
+    void listsCommitsWithoutChangedFilesButLeavesThemOutOfTheStatistics() {
+        RepositoryInfo repositoryInfo = mock(RepositoryInfo.class);
+        when(repositoryInfo.getRemoteUrl()).thenReturn("https://example.com/repo.git");
+        when(repositoryInfo.getLocalPath()).thenReturn("/local/repo");
+        when(repositoryInfo.getName()).thenReturn("repo-name");
+        when(repositoryInfo.getOwner()).thenReturn("repo-owner");
+        when(repositoryInfo.getPlatform()).thenReturn("GitHub");
+
+        LocalDate startDate = LocalDate.of(2023, 1, 1);
+        Path repositoryPath = Path.of("/local/repo");
+
+        Commit withFiles = mock(Commit.class);
+        Commit merge = mock(Commit.class);
+        when(withFiles.hasChangedFiles()).thenReturn(true);
+        when(merge.hasChangedFiles()).thenReturn(false);
+        when(analysisFileFilter.filterCommit(withFiles)).thenReturn(withFiles);
+        when(analysisFileFilter.filterCommit(merge)).thenReturn(merge);
+
+        CommitStream commitStream = mockCommitStream(Stream.of(withFiles, merge));
+        when(logExtractor.extractAndParseCommits(eq(repositoryPath), eq(startDate), eq(null)))
+                .thenReturn(commitStream);
+        when(sonarService.runAnalysis(anyString(), eq(repositoryPath), anyString(), anyString()))
+                .thenReturn(CompletableFuture.completedFuture(null));
+
+        CommitsAnalyzerContext commitsContext = mock(CommitsAnalyzerContext.class);
+        AuthorsAnalyzerContext authorsContext = mock(AuthorsAnalyzerContext.class);
+        when(commitsAnalyzer.startAnalysis(anyString())).thenReturn(commitsContext);
+        when(authorsAnalyzer.startAnalysis(anyString(), eq(null))).thenReturn(authorsContext);
+        when(activityTrendsAnalyzer.startAnalysis(anyString(), eq(null))).thenReturn(mock(ActivityTrendsContext.class));
+
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, "test-session-id", null);
+
+        verify(wsPublisher).sendSuccess(eq("test-session-id"), anyString());
+        verify(commitsAnalyzer).processCommit(withFiles, commitsContext);
+        verify(commitsAnalyzer).processCommit(merge, commitsContext);
+        verify(authorsAnalyzer).processCommit(eq(withFiles), eq(authorsContext));
+        verify(authorsAnalyzer, never()).processCommit(eq(merge), any());
+        verify(knowledgeAnalyzer, never()).processCommit(eq(merge), any());
+        verify(fileInfoAnalyzer, never()).processCommit(eq(merge), any());
+        verify(activityTrendsAnalyzer, never()).processCommit(eq(merge), any());
+        verify(couplingAnalyzer, never()).processCommit(eq(merge), any());
+    }
+
+    @Test
+    void discardsSavedCommitsWhenAnalysisFails() {
+        RepositoryInfo repositoryInfo = mock(RepositoryInfo.class);
+        when(repositoryInfo.getRemoteUrl()).thenReturn("https://example.com/repo.git");
+        when(repositoryInfo.getLocalPath()).thenReturn("/local/repo");
+        when(repositoryInfo.getName()).thenReturn("repo-name");
+        when(repositoryInfo.getOwner()).thenReturn("repo-owner");
+        when(repositoryInfo.getPlatform()).thenReturn("GitHub");
+
+        LocalDate startDate = LocalDate.of(2023, 1, 1);
+        Path repositoryPath = Path.of("/local/repo");
+
+        when(analysisInfoRepository.save(any(AnalysisInfo.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(logExtractor.extractAndParseCommits(eq(repositoryPath), eq(startDate), eq(null)))
+                .thenThrow(new LogProcessingException("Log extraction failed"));
+
+        repositoryAnalysisService.runRepositoryAnalysis(repositoryInfo, startDate, null, "test-session-id", null);
+
+        ArgumentCaptor<AnalysisInfo> captor = ArgumentCaptor.forClass(AnalysisInfo.class);
+        verify(analysisInfoRepository, atLeastOnce()).save(captor.capture());
+        verify(commitsAnalyzer).discardAnalysis(captor.getValue().getId());
+        verify(commitsAnalyzer, never()).finishAnalysis(any());
     }
 
     @Test

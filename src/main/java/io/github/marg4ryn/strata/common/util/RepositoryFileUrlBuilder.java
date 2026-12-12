@@ -7,6 +7,8 @@ public class RepositoryFileUrlBuilder {
 
     private static final String GITHUB_PATH_FORMAT = "/blob/%s/%s";
     private static final String GITLAB_PATH_FORMAT = "/-/blob/%s/%s";
+    private static final String GITHUB_COMMIT_FORMAT = "/commit/%s";
+    private static final String GITLAB_COMMIT_FORMAT = "/-/commit/%s";
 
     public static String buildFileUrl(
             String platform,
@@ -55,6 +57,21 @@ public class RepositoryFileUrlBuilder {
             return buildGitHubUrl(repositoryUrl, commitHash, normalizedPath, lineFragment);
         } else if (isPlatform(platform, "gitlab")) {
             return buildGitLabUrl(repositoryUrl, commitHash, normalizedPath, lineFragment);
+        }
+
+        return null;
+    }
+
+    /** Returns the commit's page on GitHub or GitLab, or null for another platform. */
+    public static String buildCommitUrl(String platform, String repositoryUrl, String commitHash) {
+        if (repositoryUrl == null || repositoryUrl.isBlank() || commitHash == null || commitHash.isBlank()) {
+            return null;
+        }
+
+        if (isPlatform(platform, "github")) {
+            return repositoryUrl + String.format(GITHUB_COMMIT_FORMAT, commitHash);
+        } else if (isPlatform(platform, "gitlab")) {
+            return repositoryUrl + String.format(GITLAB_COMMIT_FORMAT, commitHash);
         }
 
         return null;
